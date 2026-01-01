@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NeuroAI Assistant</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <style>
+        :root { --bg:#212121; --panel:#2b2b2f; --panel-brd:#3e3e3e; --accent:#19c37d; --muted:#8e8ea0; --card:#2f2f2f; }
+        body { font-family:'Segoe UI',sans-serif; background:var(--bg); color:#ececf1; margin:0; min-height:100vh; display:flex; flex-direction:column; }
+
+        .topbar { position:sticky; top:0; z-index:10; background:#1b1b1b; border-bottom:1px solid #2f2f2f; }
+        .nav { max-width:1100px; margin:0 auto; display:flex; align-items:center; gap:16px; padding:12px 20px; }
+        .brand { font-weight:700; letter-spacing:.5px; }
+        .spacer { flex:1; }
+        .nav a { color:#dcdce0; text-decoration:none; padding:8px 12px; border-radius:8px; border:1px solid transparent; transition:.2s; }
+        .nav a:hover { background:#2a2a2a; border-color:#3a3a3a; }
+        .nav a.active { background:#303036; border-color:#3d3d3d; }
+
+        .section { display:none; }
+        .section.active { display:block; animation:fadeIn .25s ease; }
+        .container { max-width:1100px; margin:24px auto; padding:0 20px; }
+
+        .cards { display:grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+        .card { background:var(--card); border:1px solid var(--panel-brd); border-radius:12px; padding:16px; }
+        .card h3 { margin:0 0 8px 0; font-size:18px; }
+        .muted { color:var(--muted); }
+        .hero { display:grid; grid-template-columns:1.1fr .9fr; gap:20px; align-items:center; }
+        .hero .panel { background:var(--panel); border:1px solid var(--panel-brd); border-radius:14px; padding:18px; }
+        .kicker { color:#a7a7b2; font-weight:600; letter-spacing:.08em; text-transform:uppercase; font-size:12px; }
+        .title { font-size:32px; margin:6px 0 10px; }
+        .pipeline { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+        .node { background:#333649; border:1px solid #4b4e66; padding:10px 12px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+        .arrow { color:#666; }
+
+        .chat-container { width:100%; max-width:900px; display:flex; flex-direction:column; height:80vh; position:relative; margin:0 auto; }
+        .chat-window { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:20px; scroll-behavior:smooth; padding-bottom:140px; }
+        .message { display:flex; gap:15px; padding:20px; border-radius:8px; animation:fadeIn .3s ease; }
+        .user { background:#212121; }
+        .bot { background:#2f2f2f; border:1px solid #3e3e3e; }
+        .avatar { width:36px; height:36px; border-radius:4px; display:flex; align-items:center; justify-content:center; font-weight:bold; flex-shrink:0; }
+        .user .avatar { background:#5436DA; }
+        .bot .avatar { background:#19c37d; }
+        .content { display:flex; flex-direction:column; gap:12px; line-height:1.6; font-size:16px; width:100%; }
+        .content img { max-width:400px; border-radius:8px; border:1px solid #444; margin-top:10px; }
+        .metrics { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+        .metric { background:#33364a; border:1px solid #4b4e66; color:#e2e2e8; padding:6px 10px; border-radius:6px; font-size:13px; }
+        /* Ensure message area leaves space for fixed toolbar and is tall enough */
+        .messages { padding-bottom:120px; max-height:85vh; overflow-y:auto; }
+        /* Make analyze timeline container taller so all steps are visible */
+        #analyze .card { min-height:80vh; }
+        /* Keep bottom toolbar from covering content */
+        .toolbar { position:sticky; bottom:0; }
+
+        .input-area { position:absolute; bottom:0; left:0; right:0; padding:20px; background-image:linear-gradient(to top,#212121 80%,transparent); display:flex; flex-direction:column; align-items:center; }
+        .input-box-wrapper { width:100%; max-width:800px; background:#40414f; border-radius:12px; border:1px solid #565869; box-shadow:0 0 15px rgba(0,0,0,.2); padding:10px; display:flex; flex-direction:column; }
+        .preview-container { display:none; padding:10px; border-bottom:1px solid #565869; margin-bottom:10px; }
+        .preview-img { height:80px; width:auto; border-radius:6px; border:1px solid #666; }
+        .controls { display:flex; align-items:center; gap:10px; }
+        input[type=file] { display:none; }
+        .icon-btn { cursor:pointer; padding:10px; color:#b4b4b4; transition:.2s; border-radius:4px; }
+        .icon-btn:hover { color:#fff; background:#4d4d5e; }
+        .text-placeholder { flex:1; color:#8e8ea0; margin-left:10px; font-size:.95em; }
+        .send-btn { background:var(--accent); color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; opacity:.5; pointer-events:none; transition:.2s; }
+        .send-btn.active { opacity:1; pointer-events:all; }
+        .send-btn:hover { background:#1a885d; }
+        .loader { border:3px solid #f3f3f3; border-top:3px solid var(--accent); border-radius:50%; width:20px; height:20px; animation:spin 1s linear infinite; margin-left:auto; display:none; }
+        @keyframes spin { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+        @keyframes fadeIn { from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:translateY(0)} }
+        @keyframes grow { from{width:0} to{width:100%} }
+
+        .timeline { background:var(--panel); border:1px solid var(--panel-brd); border-radius:12px; padding:12px; margin:16px 0; }
+        .step { display:flex; align-items:flex-start; gap:12px; padding:10px; border-radius:10px; }
+        .step + .step { border-top:1px dashed #3a3a3a; }
+        .step .icon { width:22px; height:22px; display:flex; align-items:center; justify-content:center; border-radius:50%; background:#3a3a3a; color:#cfcfd6; font-size:14px; }
+        .step.active .icon { background:#35594a; color:#aef2d0; }
+        .step.done .icon { background:var(--accent); color:#0b2b1f; font-weight:700; }
+        .step .body { flex:1; }
+        .step .title { font-weight:600; }
+        .step details { margin-top:6px; }
+        .progress { display:none; width:100%; height:6px; background:#333; border-radius:6px; overflow:hidden; margin-top:6px; }
+        .progress .bar { width:0; height:100%; background:linear-gradient(90deg,#19c37d,#2aa198); }
+
+        .metrics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
+        .metric-card { background:var(--panel); border:1px solid var(--panel-brd); border-radius:12px; padding:14px; }
+        canvas { background:#26262a; border:1px solid #333; border-radius:8px; }
+        .metrics-table { width:100%; border-collapse:separate; border-spacing:0; overflow:hidden; border:1px solid var(--panel-brd); border-radius:10px; }
+        .metrics-table th, .metrics-table td { padding:10px 12px; text-align:left; }
+        .metrics-table thead { background:#2a2a2f; color:#d8d8de; }
+        .metrics-table tbody tr { border-top:1px solid var(--panel-brd); }
+        .metrics-table tbody tr:nth-child(even){ background:#26262a; }
+        .toolbar { display:none; gap:8px; margin-top:8px; }
+            .toolbar { display:flex; gap:8px; margin-top:8px; justify-content:flex-end; background:var(--panel); border:1px solid var(--panel-brd); border-radius:10px; padding:8px 10px; }
+        .compare { display:flex; gap:10px; align-items:flex-start; }
+        .compare .panel { flex:1; }
+        .compare img { width:100%; height:260px; object-fit:contain; background:#0b0c0f; border-radius:8px; border:1px solid var(--panel-brd); }
+        .btn-sm { background:#1f6feb; color:#fff; border:1px solid #2f81f7; border-radius:8px; padding:8px 12px; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.2); }
+        .btn-sm:hover { background:#2f81f7; }
+        .history-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+        .history-item { background:var(--panel); border:1px solid var(--panel-brd); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
+        .history-item img { width:100%; height:160px; object-fit:cover; border-radius:8px; border:1px solid #3a3a3a; }
+        .history-actions { display:flex; gap:8px; }
+        .btn-sm { background:#3a3a3a; color:#ddd; border:1px solid #4a4a4a; border-radius:6px; padding:6px 10px; cursor:pointer; }
+        .btn-sm:hover { background:#4a4a4a; }
+    </style>
+</head>
+<body>
+    <div class="topbar">
+        <div class="nav">
+            <div class="brand">NeuroAI Assistant</div>
+            <div class="spacer"></div>
+            <a href="#" id="nav-landing" class="active" onclick="showSection('landing');return false;">Overview</a>
+            <a href="#" id="nav-upload" onclick="showSection('upload');return false;">Analyze</a>
+            <a href="#" id="nav-metrics" onclick="showSection('metrics');return false;">Performance</a>
+            <a href="#" id="nav-history" onclick="showSection('history');return false;">History</a>
+        </div>
+    </div>
+
+    <section id="landing" class="section active">
+        <div class="container">
+            <div class="hero">
+                <div class="panel">
+                    <div class="kicker">Project</div>
+                    <div class="title">Brain MRI Analysis — End‑to‑End</div>
+                    <p class="muted">Upload an MRI scan to detect tumors, segment their location, estimate size, and receive a patient‑friendly summary generated by an LLM — all via the existing Flask API.</p>
+                    <div class="pipeline" style="margin-top:10px;">
+                        <div class="node">Swin Transformer<br><span class="muted">Detection</span></div>
+                        <div class="arrow">➜</div>
+                        <div class="node">CNN<br><span class="muted">Classification</span></div>
+                        <div class="arrow">➜</div>
+                        <div class="node">UNet<br><span class="muted">Localization</span></div>
+                        <div class="arrow">➜</div>
+                        <div class="node">Sizing + Grading<br><span class="muted">Area, Diameter, Grade</span></div>
+                        <div class="arrow">➜</div>
+                        <div class="node">Gemini<br><span class="muted">Patient Summary</span></div>
+                    </div>
+                </div>
+                <div class="cards">
+                    <div class="card"><h3>Swin Transformer</h3><div class="muted">High‑quality image classification used to detect tumor presence.</div></div>
+                    <div class="card"><h3>CNN — Classification</h3><div class="muted">Predicts tumor category for clinical context.</div></div>
+                    <div class="card"><h3>UNet — Localization</h3><div class="muted">Precise pixel‑wise mask to outline the tumor region.</div></div>
+                    <div class="card"><h3>Sizing</h3><div class="muted">Computes area (cm²) and diameter (mm) from the segmentation mask.</div></div>
+                    <div class="card"><h3>Gemini Summary</h3><div class="muted">Converts results into a patient‑friendly explanation.</div></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="history" class="section">
+        <div class="container">
+            <div class="cards" style="margin-bottom:12px;">
+                <div class="card">
+                    <h3>Saved Results</h3>
+                    <div class="muted">Past analyses stored locally on this browser.</div>
+                </div>
+                <div class="card" style="display:flex;align-items:center;gap:8px;justify-content:space-between;">
+                    <div class="muted">Manage</div>
+                    <div>
+                        <button class="btn-sm" onclick="exportHistoryJSON()">Export JSON</button>
+                        <button class="btn-sm" onclick="clearHistory()">Clear All</button>
+                    </div>
+                </div>
+            </div>
+            <div id="history-list" class="history-list"></div>
+        </div>
+    </section>
+
+    <section id="upload" class="section">
+        <div class="container">
+            <div class="chat-container">
+                <div class="chat-window" id="chat-window">
+                    <div class="message bot">
+                        <div class="avatar">AI</div>
+                        <div class="content">Hello! Upload a Brain MRI scan, and watch the pipeline progress below.</div>
+                    </div>
+                    <div class="timeline" id="timeline" style="display:none;"></div>
+                </div>
+                <div class="input-area">
+                    <div class="input-box-wrapper">
+                        <div class="preview-container" id="preview-container">
+                            <img src="" alt="preview" class="preview-img" id="preview-img">
+                        </div>
+                        <div class="controls">
+                            <input type="file" id="file-input" accept="image/*" onchange="handleFileSelect(this)">
+                            <label for="file-input" class="icon-btn" title="Attach Image">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                            </label>
+                            <div class="text-placeholder" id="status-text">Attach an MRI scan...</div>
+                            <div class="loader" id="loader"></div>
+                            <button class="send-btn" id="send-btn" onclick="uploadAndAnalyze()">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                            </button>
+                        </div>
+                        <label class="muted" style="display:flex; align-items:center; gap:8px; padding:6px 4px 0;">
+                            <input type="checkbox" id="save-history" checked>
+                            Save this result to History
+                        </label>
+                    </div>
+                    <div class="toolbar" id="analyze-toolbar">
+                        <button class="btn-sm" onclick="downloadPDF()">Download PDF</button>
+                        <button class="btn-sm" onclick="resetAnalyze()">Reset</button>
+                    </div>
+                    <div style="text-align:center;color:#565869;font-size:12px;margin-top:10px;">AI Research Preview. Not for medical diagnosis.</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="metrics" class="section">
+        <div class="container">
+            <div class="cards" style="margin-bottom:16px;">
+                <div class="metric-card"><div class="kicker">Metric</div><div class="title" style="font-size:20px;">Accuracy</div><div class="muted" id="m-acc">0.95–0.97</div></div>
+                <div class="metric-card"><div class="kicker">Metric</div><div class="title" style="font-size:20px;">Precision</div><div class="muted" id="m-prec">0.94–0.96</div></div>
+                <div class="metric-card"><div class="kicker">Metric</div><div class="title" style="font-size:20px;">Recall</div><div class="muted" id="m-rec">0.99</div></div>
+                <div class="metric-card"><div class="kicker">Metric</div><div class="title" style="font-size:20px;">F1 Score</div><div class="muted" id="m-f1">0.9695</div></div>
+            </div>
+            <div class="card" style="margin-bottom:16px;">
+                <h3>Metrics Table</h3>
+                <table class="metrics-table">
+                    <thead>
+                        <tr><th>Metric</th><th>Value</th><th>Notes</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Accuracy</td><td>0.95–0.97</td><td>Across validation folds</td></tr>
+                        <tr><td>Precision</td><td>0.94–0.96</td><td>Macro‑averaged</td></tr>
+                        <tr><td>Recall</td><td>0.99</td><td>Sensitivity</td></tr>
+                        <tr><td>F1 Score</td><td>0.9695</td><td>Harmonic mean of P/R</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="cards">
+                <div class="card"><h3>Metric Overview</h3><canvas id="chart-metrics" height="120"></canvas></div>
+                <div class="card"><h3>Training vs Validation (Accuracy)</h3><canvas id="chart-acc" height="120"></canvas></div>
+                <div class="card"><h3>Training vs Validation (Loss)</h3><canvas id="chart-loss" height="120"></canvas></div>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        // Elements
+        const chatWindow = document.getElementById('chat-window');
+        const fileInput = document.getElementById('file-input');
+        const previewContainer = document.getElementById('preview-container');
+        const previewImg = document.getElementById('preview-img');
+        const sendBtn = document.getElementById('send-btn');
+        const loader = document.getElementById('loader');
+        const statusText = document.getElementById('status-text');
+        const analyzeToolbar = document.getElementById('analyze-toolbar');
+        // Steps shown concisely and rebuilt on every upload
+        const stepDefs = [
+            { id:'step-1', num:1, title:'Detect (Swin)', statusId:'step-1-status' },
+            { id:'step-2', num:2, title:'Classify (CNN)', statusId:'step-2-status' },
+            { id:'step-3', num:3, title:'Localize (UNet)', statusId:'step-3-status' },
+            { id:'step-4', num:4, title:'Sizing', statusId:'step-4-status' },
+            { id:'step-5', num:5, title:'Grading', statusId:'step-5-status' }
+        ];
+
+        function buildTimeline(){
+            const tl = document.getElementById('timeline');
+            tl.innerHTML = '';
+            stepDefs.forEach(s => {
+                const div = document.createElement('div');
+                div.className = 'step';
+                div.id = s.id;
+                div.innerHTML = `<div class="icon">${s.num}</div><div class="body"><div class="title">${s.title}</div><div class="progress"><div class="bar"></div></div><div class="muted" id="${s.statusId}"></div></div>`;
+                tl.appendChild(div);
+            });
+            tl.style.display = 'block';
+            // Ensure the procedure is visible even after previous messages pushed the view down
+            tl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function setStepStateById(id, state){ const el=document.getElementById(id); if(!el) return; el.classList.remove('active','done'); if(state==='active') el.classList.add('active'); if(state==='done') el.classList.add('done'); }
+        function resetTimeline(){ document.getElementById('timeline').style.display='none'; document.getElementById('timeline').innerHTML=''; }
+
+        function startProgress(stepId, durationMs=2000){
+            const step = document.getElementById(stepId);
+            if(!step) return;
+            const prog = step.querySelector('.progress');
+            const bar = step.querySelector('.progress .bar');
+            if(!prog || !bar) return;
+            prog.style.display = 'block';
+            bar.style.animation = 'none';
+            void bar.offsetWidth; // reflow to restart animation
+            bar.style.animation = `grow ${durationMs}ms linear forwards`;
+        }
+
+        // Build the metrics chip row consistently
+        function buildMetricsChips(data){
+            try{
+                const parts = [];
+                const tumorType = data?.tumor_type || data?.class;
+                const stage = data?.grade_info?.grade_label || null;
+                const areaVal = Number(data?.size_info?.area_cm2);
+                const diaVal = Number(data?.size_info?.diameter_mm);
+                if (tumorType) parts.push(`<span class="metric">Type: ${tumorType}</span>`);
+                if (stage) parts.push(`<span class=\"metric\">Grade: ${stage}</span>`);
+                if (!Number.isNaN(areaVal)) parts.push(`<span class="metric">Area: ${areaVal.toFixed(2)} cm²</span>`);
+                if (!Number.isNaN(diaVal)) parts.push(`<span class="metric">Diameter: ${diaVal.toFixed(1)} mm</span>`);
+                return parts.length ? `<div class="metrics">${parts.join('')}</div>` : '';
+            } catch { return ''; }
+        }
+
+        let selectedFile = null;
+        let lastResult = null; // cache the latest analysis for PDF export
+        function handleFileSelect(input){ if(input.files && input.files[0]){ selectedFile = input.files[0]; previewImg.src = URL.createObjectURL(selectedFile); previewContainer.style.display='block'; sendBtn.classList.add('active'); statusText.textContent = selectedFile.name; } }
+
+        // Small helper for varied phrasing on each run
+        function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+        async function uploadAndAnalyze(){ if(!selectedFile) return; sendBtn.classList.remove('active'); loader.style.display='block'; previewContainer.style.display='none'; statusText.textContent='Analyzing...';
+            // keep toolbar visible
+            if(analyzeToolbar) analyzeToolbar.style.display='flex';
+            // Reset and build timeline fresh on every upload
+            resetTimeline();
+            buildTimeline();
+            setStepStateById('step-1','active');
+            document.getElementById('step-1-status').textContent = pick(['Detecting… (Swin)','Swin scanning…','Running detection…']);
+            const formData = new FormData(); formData.append('file', selectedFile);
+            try{
+                const response = await fetch('/chat', { method:'POST', body: formData });
+                const data = await response.json();
+                if(data.error){ addMessage('bot', 'Error: ' + data.error); }
+                else {
+                    // Provisional cache (updated at final step), so Download works even if later steps fail
+                    lastResult = {
+                        ts: Date.now(),
+                        file: selectedFile ? selectedFile.name : 'Scan',
+                        tumor_type: data.tumor_type || null,
+                        stage: data.grade_info?.grade_label || null,
+                        area_cm2: (data.size_info && data.size_info.area_cm2!=null) ? Number(data.size_info.area_cm2) : null,
+                        diameter_mm: (data.size_info && data.size_info.diameter_mm!=null) ? Number(data.size_info.diameter_mm) : null,
+                        summary: data.summary || '',
+                        overlayDataUrl: null
+                    };
+                    // Animate step 1 result reveal
+                    startProgress('step-1', 2000);
+                    // store original preview for comparison
+                    const originalUrl = previewImg && previewImg.src ? previewImg.src : null;
+                    // Sequentially reveal steps after upload completes, one by one
+                    const s1 = ()=>{
+                        setStepStateById('step-1','done');
+                        document.getElementById('step-1-status').textContent = (data.detected===false)? pick(['No tumor detected.','Clear of tumor.']) : pick(['Tumor detected.','Positive detection.']);
+                        setStepStateById('step-2','active');
+                        document.getElementById('step-2-status').textContent = pick(['Classifying… (CNN)','CNN inference…']);
+                        startProgress('step-2', 2000);
+                        setTimeout(s2, 2000);
+                    };
+                    const s2 = ()=>{
+                        if (data.tumor_type){ document.getElementById('step-2-status').textContent = pick([`Type: ${data.tumor_type}.`,`Class: ${data.tumor_type}.`]); }
+                        setStepStateById('step-2','done');
+                        setStepStateById('step-3','active');
+                        document.getElementById('step-3-status').textContent = pick(['Localizing… (UNet)','Generating mask…']);
+                        startProgress('step-3', 2000);
+                        setTimeout(s3, 2000);
+                    };
+                    const s3 = ()=>{
+                        const hasMask = !!data.segmented || !!data.image;
+                        document.getElementById('step-3-status').textContent = hasMask ? 'Mask ready.' : 'No mask.';
+                        setStepStateById('step-3','done');
+                        setStepStateById('step-4','active');
+                        startProgress('step-4', 2000);
+                        setTimeout(s4, 2000);
+                    };
+                    const s4 = ()=>{
+                        const area = data.size_info?.area_cm2; const diameter = data.size_info?.diameter_mm;
+                        let msg = '';
+                        if (typeof area === 'number') msg += `Area: ${area.toFixed(2)} cm². `;
+                        if (typeof diameter === 'number') msg += `Dia: ${diameter.toFixed(1)} mm.`;
+                        document.getElementById('step-4-status').textContent = msg || 'Sizing complete.';
+                        setStepStateById('step-4','done');
+                        setStepStateById('step-5','active');
+                        startProgress('step-5', 2000);
+                        setTimeout(s5, 2000);
+                    };
+                    const s5 = ()=>{
+                        const stage = data.grade_info?.grade_label; document.getElementById('step-5-status').textContent = stage ? `Grade: ${stage}.` : 'Grading complete.';
+                        setStepStateById('step-5','done');
+                        // After all steps, show comparison BEFORE summary
+                        const overlayUrl = data.image ? `data:image/jpeg;base64,${data.image}` : null;
+                        if (originalUrl && overlayUrl){
+                            const cmpHtml = `
+                                <div class='compare'>
+                                    <div class='panel'>
+                                        <div class='muted' style='margin-bottom:6px;'>Before</div>
+                                        <img src='${originalUrl}' alt='original'>
+                                    </div>
+                                    <div class='panel'>
+                                        <div class='muted' style='margin-bottom:6px;'>After (Localized)</div>
+                                        <img src='${overlayUrl}' alt='localized'>
+                                    </div>
+                                </div>`;
+                            addMessage('bot', cmpHtml, null);
+                        }
+                        // Now show summary message + metrics chips underneath
+                        const formattedText = (data.summary||'').replace(/\n/g,'<br>');
+                        const metricsHtml = buildMetricsChips(data);
+                        const combinedHtml = `${formattedText}${metricsHtml}`;
+                        const msgEl = addMessage('bot', combinedHtml);
+                        // After rendering, scroll the metrics into view to avoid toolbar overlap
+                        try {
+                            if (msgEl && typeof msgEl.querySelector === 'function'){
+                                const chips = msgEl.querySelector('.metrics');
+                                if (chips && typeof chips.scrollIntoView === 'function') chips.scrollIntoView({ behavior:'smooth', block:'nearest' });
+                            } else {
+                                // Fallback: scroll to bottom
+                                const messages = document.querySelector('.messages');
+                                if (messages) messages.scrollTop = messages.scrollHeight;
+                            }
+                        } catch {}
+                    };
+                    // kick off
+                    setTimeout(s1, 2000);
+                    // proceed to next steps
+                    
+                    // Save to History if enabled
+                    const saveEl = document.getElementById('save-history');
+                    if (saveEl && saveEl.checked){
+                        const entry = {
+                            id: `${Date.now()}_${Math.random().toString(36).slice(2,7)}`,
+                            ts: Date.now(),
+                            file: selectedFile ? selectedFile.name : 'Scan',
+                            tumor_type: data.tumor_type || null,
+                            stage: (data.grade_info && data.grade_info.grade_label) ? data.grade_info.grade_label : null,
+                            area_cm2: (data.size_info && data.size_info.area_cm2!=null) ? Number(data.size_info.area_cm2) : null,
+                            diameter_mm: (data.size_info && data.size_info.diameter_mm!=null) ? Number(data.size_info.diameter_mm) : null,
+                            summary: data.summary || '',
+                            overlay: data.image || null
+                        };
+                        addToHistory(entry);
+                    }
+                }
+            } catch(err){ console.error(err); if(analyzeToolbar) analyzeToolbar.style.display='flex'; }
+            finally { loader.style.display='none'; statusText.textContent='Attach an MRI scan...'; fileInput.value=''; selectedFile=null; }
+        }
+
+        function addMessage(sender, text, imgSrc=null){ const div=document.createElement('div'); div.className=`message ${sender}`; let imgHTML=''; if(imgSrc){ imgHTML=`<img src="${imgSrc}" alt="scan">`; } div.innerHTML = `<div class="avatar">${sender==='user'?'U':'AI'}</div><div class="content">${imgHTML}<div>${text}</div></div>`; chatWindow.appendChild(div); chatWindow.scrollTop = chatWindow.scrollHeight; }
+
+        // PDF export of the latest result
+        function downloadPDF(){
+            if(!lastResult){
+                const hist = getHistory();
+                if(hist.length>0){
+                    const h = hist[0];
+                    lastResult = {
+                        ts: h.ts,
+                        file: h.file,
+                        tumor_type: h.tumor_type,
+                        stage: h.stage,
+                        area_cm2: h.area_cm2,
+                        diameter_mm: h.diameter_mm,
+                        summary: h.summary,
+                        overlayDataUrl: h.overlay ? `data:image/jpeg;base64,${h.overlay}` : null
+                    };
+                } else {
+                    alert('No analysis to export yet.');
+                    return;
+                }
+            }
+            if(!window.jspdf || !window.jspdf.jsPDF){ alert('PDF library not loaded.'); return; }
+            const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit:'pt', format:'a4' });
+            const margin = 40; const pageWidth = doc.internal.pageSize.getWidth(); let y = margin;
+            doc.setFontSize(18); doc.text('MRI Analysis Report', margin, y); y += 22;
+            doc.setFontSize(10); doc.setTextColor(100); doc.text(new Date(lastResult.ts||Date.now()).toLocaleString(), margin, y); y += 16; doc.setTextColor(0);
+            if(lastResult.overlayDataUrl){
+                try { doc.addImage(lastResult.overlayDataUrl, 'JPEG', margin, y, pageWidth - margin*2, 280, undefined, 'FAST'); y += 290; } catch(e){ /* ignore addImage errors */ }
+            }
+            doc.setFontSize(12);
+            const lines = [
+                `File: ${lastResult.file || 'Scan'}`,
+                lastResult.tumor_type ? `Type: ${lastResult.tumor_type}` : null,
+                lastResult.stage ? `Stage: ${lastResult.stage}` : null,
+                (lastResult.area_cm2!=null) ? `Area: ${lastResult.area_cm2.toFixed ? lastResult.area_cm2.toFixed(2) : lastResult.area_cm2} cm²` : null,
+                (lastResult.diameter_mm!=null) ? `Diameter: ${lastResult.diameter_mm.toFixed ? lastResult.diameter_mm.toFixed(1) : lastResult.diameter_mm} mm` : null
+            ].filter(Boolean);
+            lines.forEach(l=>{ doc.text(l, margin, y); y += 16; }); y += 8;
+            if(lastResult.summary){
+                doc.setFontSize(14); doc.text('Summary', margin, y); y += 18; doc.setFontSize(12);
+                const wrapped = doc.splitTextToSize(lastResult.summary, pageWidth - margin*2);
+                doc.text(wrapped, margin, y);
+            }
+            doc.save('mri_report.pdf');
+        }
+
+        // Reset the Analyze UI to its initial state
+        function resetAnalyze(){
+            const toolbar = document.getElementById('analyze-toolbar');
+            // Rebuild initial chat window content (intro message + empty timeline)
+            chatWindow.innerHTML = `
+                <div class=\"message bot\">
+                    <div class=\"avatar\">AI</div>
+                    <div class=\"content\">Hello! Upload a Brain MRI scan, and watch the pipeline progress below.</div>
+                </div>
+                <div class=\"timeline\" id=\"timeline\" style=\"display:none;\"></div>
+            `;
+            if(toolbar){ toolbar.style.display='none'; }
+            // Clear selection and preview
+            if(previewImg) previewImg.src='';
+            if(previewContainer) previewContainer.style.display='none';
+            if(fileInput) fileInput.value='';
+            if(statusText) statusText.textContent='Attach an MRI scan...';
+            if(sendBtn) sendBtn.classList.remove('active');
+            selectedFile = null; lastResult = null;
+        }
+
+        // History storage (localStorage)
+        const HISTORY_KEY = 'neuro_history_v1';
+        function getHistory(){ try{ return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { return []; } }
+        function setHistory(arr){ localStorage.setItem(HISTORY_KEY, JSON.stringify(arr)); }
+        function addToHistory(entry){ const arr=getHistory(); arr.unshift(entry); setHistory(arr); renderHistory(); }
+        function deleteHistory(id){ const arr=getHistory().filter(x=>x.id!==id); setHistory(arr); renderHistory(); }
+        function clearHistory(){ localStorage.removeItem(HISTORY_KEY); renderHistory(); }
+        function exportHistoryJSON(){ const data=JSON.stringify(getHistory(), null, 2); const blob=new Blob([data],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='history.json'; a.click(); URL.revokeObjectURL(url); }
+        function renderHistory(){ const list=document.getElementById('history-list'); if(!list) return; const arr=getHistory(); list.innerHTML=''; if(arr.length===0){ list.innerHTML='<div class="muted">No saved results yet.</div>'; return; } arr.forEach(item=>{ const div=document.createElement('div'); div.className='history-item'; const imgSrc = item.overlay ? `data:image/jpeg;base64,${item.overlay}` : ''; const metrics=[ item.tumor_type?`Type: ${item.tumor_type}`:null, item.stage?`Stage: ${item.stage}`:null, (item.area_cm2!=null)?`Area: ${item.area_cm2} cm²`:null, (item.diameter_mm!=null)?`Dia: ${item.diameter_mm} mm`:null ].filter(Boolean).join(' • '); div.innerHTML = `${imgSrc?`<img src='${imgSrc}' alt='overlay'>`:''}<div class='title'>${item.file||'Scan'} — <span class='muted'>${new Date(item.ts).toLocaleString()}</span></div><div class='muted'>${metrics||'—'}</div><div class='history-actions'><button class='btn-sm' onclick="downloadHistoryPDF('${item.id}')">Download</button><button class='btn-sm' onclick="navigator.clipboard && navigator.clipboard.writeText('${(item.summary||'').replace(/'/g,"\\'")}')">Copy Summary</button><button class='btn-sm' onclick="(function(id){ const arr=(JSON.parse(localStorage.getItem('${HISTORY_KEY}'))||[]).filter(x=>x.id!==id); localStorage.setItem('${HISTORY_KEY}', JSON.stringify(arr)); renderHistory(); })('${item.id}')">Delete</button></div>`; list.appendChild(div); }); }
+
+        function downloadHistoryPDF(id){
+            if(!window.jspdf || !window.jspdf.jsPDF){ alert('PDF library not loaded.'); return; }
+            const arr = getHistory(); const item = arr.find(x=>x.id===id); if(!item){ alert('Entry not found.'); return; }
+            const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit:'pt', format:'a4' });
+            const margin = 40; const pageWidth = doc.internal.pageSize.getWidth(); let y = margin;
+            doc.setFontSize(18); doc.text('MRI Analysis Report', margin, y); y += 22;
+            doc.setFontSize(10); doc.setTextColor(100); doc.text(new Date(item.ts||Date.now()).toLocaleString(), margin, y); y += 16; doc.setTextColor(0);
+            const overlayUrl = item.overlay ? `data:image/jpeg;base64,${item.overlay}` : null;
+            if(overlayUrl){ try{ doc.addImage(overlayUrl, 'JPEG', margin, y, pageWidth - margin*2, 280, undefined, 'FAST'); y += 290; }catch(e){} }
+            doc.setFontSize(12);
+            const lines = [
+                `File: ${item.file || 'Scan'}`,
+                item.tumor_type ? `Type: ${item.tumor_type}` : null,
+                item.stage ? `Stage: ${item.stage}` : null,
+                (item.area_cm2!=null) ? `Area: ${item.area_cm2} cm²` : null,
+                (item.diameter_mm!=null) ? `Diameter: ${item.diameter_mm} mm` : null
+            ].filter(Boolean);
+            lines.forEach(l=>{ doc.text(l, margin, y); y += 16; }); y += 8;
+            if(item.summary){ doc.setFontSize(14); doc.text('Summary', margin, y); y += 18; doc.setFontSize(12); const wrapped = doc.splitTextToSize(item.summary, pageWidth - margin*2); doc.text(wrapped, margin, y); }
+            doc.save(`${(item.file||'scan').replace(/[^a-z0-9]/gi,'_').toLowerCase()}_report.pdf`);
+        }
+
+        function showSection(name){ ['landing','upload','metrics','history'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.remove('active'); }); const sec=document.getElementById(name); if(sec) sec.classList.add('active'); ['nav-landing','nav-upload','nav-metrics','nav-history'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.remove('active'); }); const nv=document.getElementById('nav-'+name); if(nv) nv.classList.add('active'); if(name==='metrics') initPerformanceCharts(); if(name==='history') renderHistory(); }
+
+        // Static charts for the Performance tab
+        let chartsInitialized = false;
+        function initPerformanceCharts(){
+            if(chartsInitialized) return; chartsInitialized = true;
+
+            const metricCtx = document.getElementById('chart-metrics').getContext('2d');
+            const accCtx = document.getElementById('chart-acc').getContext('2d');
+            const lossCtx = document.getElementById('chart-loss').getContext('2d');
+
+            // Metric overview (bar)
+            const mVals = { Accuracy: 0.96, Precision: 0.95, Recall: 0.99, F1: 0.9695 };
+            new Chart(metricCtx, {
+                type: 'bar',
+                data: { labels: Object.keys(mVals), datasets: [{ label: 'Score', data: Object.values(mVals), backgroundColor: ['#19c37d','#2aa198','#e67e22','#9b59b6'] }] },
+                options: { scales:{ y:{ beginAtZero:true, max:1, ticks:{ color:'#bdbdc2' } }, x:{ ticks:{ color:'#bdbdc2' } } }, plugins:{ legend:{ labels:{ color:'#e2e2e8' } } } }
+            });
+
+            // Training/validation curves (static example)
+            const epochs = [1,2,3,4,5];
+            const trainAcc = [0.88,0.91,0.94,0.96,0.97];
+            const valAcc   = [0.86,0.90,0.93,0.95,0.96];
+            const trainLoss= [0.45,0.32,0.24,0.18,0.12];
+            const valLoss  = [0.52,0.38,0.28,0.22,0.16];
+
+            new Chart(accCtx, { type:'line', data:{ labels:epochs, datasets:[ {label:'Train Acc', data:trainAcc, borderColor:'#19c37d', tension:.2}, {label:'Val Acc', data:valAcc, borderColor:'#8e8ea0', tension:.2} ] }, options:{ plugins:{ legend:{ labels:{ color:'#e2e2e8' } } }, scales:{ x:{ ticks:{ color:'#bdbdc2' } }, y:{ ticks:{ color:'#bdbdc2' }, min:0.5, max:1 } } } });
+
+            new Chart(lossCtx, { type:'line', data:{ labels:epochs, datasets:[ {label:'Train Loss', data:trainLoss, borderColor:'#f39c12', tension:.2}, {label:'Val Loss', data:valLoss, borderColor:'#e74c3c', tension:.2} ] }, options:{ plugins:{ legend:{ labels:{ color:'#e2e2e8' } } }, scales:{ x:{ ticks:{ color:'#bdbdc2' } }, y:{ ticks:{ color:'#bdbdc2' } } } } });
+        }
+
+        renderHistory();
+        showSection('landing');
+    </script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+image_path,tumor_present,tumor_type,mask_path
+uploads/brain_mri.jpg,1,Glioma,
+uploads/brain_mri2.jpg,0,No Tumor,
